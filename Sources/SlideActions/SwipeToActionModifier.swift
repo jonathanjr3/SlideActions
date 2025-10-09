@@ -7,7 +7,7 @@
 
 import SwiftUI
 
-public struct SwipeToActionModifier<Hint: View>: ViewModifier {
+public struct SwipeToActionModifier<Hint: View, Background: View>: ViewModifier {
     // Config
     private let edge: HorizontalEdge
     private let trigger: CGFloat
@@ -17,12 +17,13 @@ public struct SwipeToActionModifier<Hint: View>: ViewModifier {
     private let onTrigger: () -> Void
     private let hapticEffect: SensoryFeedback
     private let shouldBlurHint: Bool
-
+    private let backgroundView: Background
+    
     // State
     @State private var offset: CGFloat = 0
     @State private var didTrigger = false
     @State private var heldPulled: CGFloat = 0 // persist peak while finger rests
-
+    
     // Hard ceiling for elastic tail beyond maxReveal
     private let elasticCap: CGFloat = 36
     
@@ -32,16 +33,16 @@ public struct SwipeToActionModifier<Hint: View>: ViewModifier {
         guard extra > 0 else { return 0 }
         return (extra * dim * c) / (dim + c * extra)
     }
-
+    
     private func remap01(_ x: CGFloat, start: CGFloat) -> CGFloat {
         let t = (x - start) / (1 - start)
         return min(max(t, 0), 1) // clamp
     }
-
+    
     private func smoothstep(_ t: CGFloat) -> CGFloat { // 3t^2 - 2t^3
         t * t * (3 - 2 * t)
     }
-
+    
     // choose when visuals begin, e.g. 0.25
     private let start: CGFloat = 0.65
     private var progress: CGFloat { min(max(0, abs(offset) / trigger), 1) }
@@ -52,14 +53,18 @@ public struct SwipeToActionModifier<Hint: View>: ViewModifier {
         guard shouldBlurHint else { return 0 }
         return progress == 1 ? 0 : progress
     }
-
-
+    private let isSwiping: Binding<Bool>
+    private let swipeProgress: Binding<CGFloat> // 0...1
+    
     public init(
         edge: HorizontalEdge = .leading,
         trigger: CGFloat = 50,
         maxReveal: CGFloat = 60,
         enabled: Bool = true,
-        shouldBlurHint: Bool,
+        shouldBlurHint: Bool = true,
+        isSwiping: Binding<Bool> = .constant(false),
+        swipeProgress: Binding<CGFloat> = .constant(0),
+        backgroundView: Background = Color.clear,
         hapticEffect: SensoryFeedback,
         @ViewBuilder hint: @escaping () -> Hint,
         onTrigger: @escaping () -> Void
@@ -69,20 +74,25 @@ public struct SwipeToActionModifier<Hint: View>: ViewModifier {
         self.maxReveal = maxReveal
         self.enabled = enabled
         self.shouldBlurHint = shouldBlurHint
+        self.isSwiping = isSwiping
+        self.swipeProgress = swipeProgress
+        self.backgroundView = backgroundView
         self.hapticEffect = hapticEffect
         self.hint = hint
         self.onTrigger = onTrigger
     }
-
+    
     public func body(content: Content) -> some View {
         let sign: CGFloat = edge == .leading ? 1 : -1
-
+        
         ZStack(alignment: edge == .leading ? .leading : .trailing) {
             hint()
                 .opacity(progress == 0 ? 0 : hintOpacity)
                 .scaleEffect(hintScale)
                 .blur(radius: blurRadius)
-
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: edge == .leading ? .leading : .trailing)
+                .background { backgroundView }
+            
             content
                 .offset(x: offset)
                 .animation(.interactiveSpring(), value: offset)
@@ -91,9 +101,10 @@ public struct SwipeToActionModifier<Hint: View>: ViewModifier {
         .gesture(
             PanGesture { pan in
                 guard enabled, let view = pan.view else { return }
-
+                
                 switch pan.state {
                 case .changed:
+                    isSwiping.wrappedValue = true
                     let vx = sign * pan.velocity(in: view).x
                     let resting = abs(vx) < 5 // finger down, nearly idle
                     
@@ -115,14 +126,18 @@ public struct SwipeToActionModifier<Hint: View>: ViewModifier {
                     heldPulled = pulled
                     
                     offset = (edge == .leading) ?  pulled : -pulled
-
+                    let p = min(max(abs(offset) / trigger, 0), 1)
+                    swipeProgress.wrappedValue = p
+                    
                 case .ended, .cancelled, .failed:
                     let projected = max(0, sign * pan.predictedEndTranslation(in: view).width)
                     let capped = min(projected, maxReveal + elasticCap)
                     if capped > trigger { didTrigger.toggle(); onTrigger() }
                     offset = 0
                     heldPulled = 0
-
+                    isSwiping.wrappedValue = false
+                    swipeProgress.wrappedValue = 0
+                    
                 default:
                     break
                 }
@@ -133,26 +148,29 @@ public struct SwipeToActionModifier<Hint: View>: ViewModifier {
 }
 
 public extension View {
-    func swipeToAction<Hint: View>(
+    func swipeToAction<Hint: View, Background: View>(
         edge: HorizontalEdge = .leading,
         trigger: CGFloat = 50,
         maxReveal: CGFloat = 60,
         enabled: Bool = true,
         shouldBlurHint: Bool = true,
+        isSwiping: Binding<Bool> = .constant(false),
+        swipeProgress: Binding<CGFloat> = .constant(0),
+        backgroundView: Background = Color.clear,
         hapticEffect: SensoryFeedback = .impact,
         @ViewBuilder hint: @escaping () -> Hint,
         onTrigger: @escaping () -> Void
     ) -> some View {
-        modifier(
-            SwipeToActionModifier(edge: edge,
-                                  trigger: trigger,
-                                  maxReveal: maxReveal,
-                                  enabled: enabled,
-                                  shouldBlurHint: shouldBlurHint,
-                                  hapticEffect: hapticEffect,
-                                  hint: hint,
-                                  onTrigger: onTrigger)
-        )
+        modifier(SwipeToActionModifier(edge: edge,
+                                       trigger: trigger,
+                                       maxReveal: maxReveal,
+                                       enabled: enabled,
+                                       shouldBlurHint: shouldBlurHint,
+                                       isSwiping: isSwiping,
+                                       swipeProgress: swipeProgress,
+                                       backgroundView: backgroundView,
+                                       hapticEffect: hapticEffect,
+                                       hint: hint,
+                                       onTrigger: onTrigger))
     }
 }
-
