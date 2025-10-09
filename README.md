@@ -1,47 +1,60 @@
-# EdgeActionsKit
+# SlideActions
 
-Edge-pan actions for any SwiftUI view. Works inside `ScrollView`. iOS 18+. Uses `UIGestureRecognizerRepresentable` and `sensoryFeedback`. ([Apple Developer][1])
+Edge-pan actions for any SwiftUI view. Works inside `ScrollView`. Requires iOS
+18+. Uses `UIGestureRecognizerRepresentable` and `sensoryFeedback`.
+
+This package is used to mimick 'swipe to reply' feature found in messaging apps
+like iMessage and is **NOT** an alternative for
+[`swipeActions`](https://developer.apple.com/documentation/SwiftUI/View/swipeActions(edge:allowsFullSwipe:content:)) provided by SwiftUI.
 
 ## Requirements
 
-* iOS 18+ · SwiftUI · Swift 6. ([Apple Developer][1])
+- iOS 18+
+- SwiftUI
 
 ## Add via Swift Package Manager
 
-* Xcode → Add Package Dependency → repo URL. ([Apple Developer][2])
+- Xcode → Add Package Dependency → Add this URL:
+
+```
+https://github.com/jonathanjr3/SlideActions
+```
 
 ## API
 
 ### `View.swipeToAction(...)`
 
-Attach a horizontal pan to reveal a hint and trigger an action after a threshold.
+Attach a horizontal pan to reveal a hint and trigger an action after a
+threshold.
 
 ```swift
-public extension View {
-    func swipeToAction<Hint: View>(
-        edge: HorizontalEdge = .leading,
-        trigger: CGFloat = 50,
-        maxReveal: CGFloat = 60,
-        enabled: Bool = true,
-        hapticEffect: SensoryFeedback = .impact,
-        @ViewBuilder hint: @escaping () -> Hint,
-        onTrigger: @escaping () -> Void
-    ) -> some View
-}
+func swipeToAction<Hint: View>(
+    edge: HorizontalEdge = .leading,
+    trigger: CGFloat = 50,
+    maxReveal: CGFloat = 60,
+    enabled: Bool = true,
+    shouldBlurHint: Bool = true,
+    hapticEffect: SensoryFeedback = .impact,
+    @ViewBuilder hint: @escaping () -> Hint,
+    onTrigger: @escaping () -> Void
+) -> some View
 ```
 
-* `edge`: `.leading` or `.trailing`. Direction of the swipe. ([Apple Developer][3])
-* `trigger`: points required to fire.
-* `maxReveal`: max visual pull.
-* `enabled`: gate swipe per row.
-* `hapticEffect`: any `SensoryFeedback`. Played on trigger. ([Apple Developer][4])
-* `hint`: custom view shown under content. Opacity and scale animate with progress.
-* `onTrigger`: callback when threshold crosses (uses velocity-projected end).
+- `edge`: `.leading` or `.trailing`. Direction of the swipe.
+- `trigger`: Points required to fire. Uses `50` by default.
+- `maxReveal`: Max visual pull. Uses `60` by default.
+- `enabled`: Enable/Disable swipe per row. `true` by default.
+- `shouldBlurHint`: Blurs the view provided in `hint` based on slide progress. `true` by default
+- `hapticEffect`: any `SensoryFeedback`. Played on trigger. Uses `.impact` by
+  default.
+- `hint`: custom view shown under content. Opacity and scale animate with
+  progress.
+- `onTrigger`: callback when threshold crosses.
 
-### Example: generic view
+### Example:
 
 ```swift
-import EdgeActionsKit
+import SlideActions
 import SwiftUI
 
 struct DemoRow: View {
