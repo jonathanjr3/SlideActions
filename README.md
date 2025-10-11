@@ -28,28 +28,32 @@ Attach a horizontal pan to reveal a hint and trigger an action after a
 threshold.
 
 ```swift
-func swipeToAction<Hint: View>(
-    edge: HorizontalEdge = .leading,
-    trigger: CGFloat = 50,
-    maxReveal: CGFloat = 60,
-    enabled: Bool = true,
-    shouldBlurHint: Bool = true,
-    hapticEffect: SensoryFeedback = .impact,
-    @ViewBuilder hint: @escaping () -> Hint,
-    onTrigger: @escaping () -> Void
-) -> some View
+func swipeToAction<Hint: View, Background: View>(
+        edge: HorizontalEdge = .leading,
+        trigger: CGFloat = 50,
+        maxReveal: CGFloat = 60,
+        enabled: Bool = true,
+        shouldBlurHint: Bool = true,
+        isSwiping: Binding<Bool> = .constant(false),
+        swipeProgress: Binding<CGFloat> = .constant(0),
+        backgroundView: Background = Color.clear,
+        hapticEffect: SensoryFeedback = .impact,
+        @ViewBuilder hint: @escaping () -> Hint,
+        onTrigger: @escaping () -> Void
+    ) -> some View
 ```
 
-- `edge`: `.leading` or `.trailing`. Direction of the swipe.
-- `trigger`: Points required to fire. Uses `50` by default.
-- `maxReveal`: Max visual pull. Uses `60` by default.
-- `enabled`: Enable/Disable swipe per row. `true` by default.
-- `shouldBlurHint`: Blurs the view provided in `hint` based on slide progress. `true` by default
-- `hapticEffect`: any `SensoryFeedback`. Played on trigger. Uses `.impact` by
-  default.
-- `hint`: custom view shown under content. Opacity and scale animate with
-  progress.
-- `onTrigger`: callback when threshold crosses.
+- `edge`: Specifies the edge for the swipe gesture, either `.leading` or `.trailing`. Default is `.leading`.
+- `trigger`: The drag distance (in points) required to trigger the action. Default is `50`.
+- `maxReveal`: The maximum distance (in points) the content view will visually slide. Default is `60`.
+- `enabled`: Enables or disables the swipe action for this view. Default is `true`.
+- `shouldBlurHint`: If `true`, blurs the `hint` view as the user swipes, based on the progress. Default is `true`.
+- `isSwiping`: A `Binding<Bool>` that indicates whether the view is currently being swiped.
+- `swipeProgress`: A `Binding<CGFloat>` representing the current swipe progress (0...1).
+- `backgroundView`: An optional background view shown behind the content during the swipe. Default is `Color.clear`.
+- `hapticEffect`: Specifies the `SensoryFeedback` to play when fully swiped. Default is `.impact`.
+- `hint`: A closure returning a custom view that appears beneath the content during the swipe. Its opacity and scale animate with the swipe progress.
+- `onTrigger`: Closure called when the user drags past the trigger threshold and releases.
 
 ### Example:
 
