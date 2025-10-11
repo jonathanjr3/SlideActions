@@ -23,6 +23,8 @@ public struct SwipeToActionModifier<Hint: View, Background: View>: ViewModifier 
     @State private var offset: CGFloat = 0
     @State private var didTrigger = false
     @State private var heldPulled: CGFloat = 0 // persist peak while finger rests
+    @State private var hapticTrigger: Bool = false
+    @State private var scalePopAnimationTrigger: Bool = false
     
     // Hard ceiling for elastic tail beyond maxReveal
     private let elasticCap: CGFloat = 36
@@ -90,6 +92,21 @@ public struct SwipeToActionModifier<Hint: View, Background: View>: ViewModifier 
                 .opacity(progress == 0 ? 0 : hintOpacity)
                 .scaleEffect(hintScale)
                 .blur(radius: blurRadius)
+                .keyframeAnimator(
+                    initialValue: 1.0,
+                    trigger: scalePopAnimationTrigger,
+                    content: { content, value in
+                        content
+                            .scaleEffect(value)
+                    },
+                    keyframes: { _ in
+                        KeyframeTrack(\.self) {
+                            SpringKeyframe(1.3, duration: 0.18) // up
+                            SpringKeyframe(0.98,  duration: 0.12) // slight undershoot
+                            SpringKeyframe(1.00,  duration: 0.10) // settle
+                        }
+                    }
+                )
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: edge == .leading ? .leading : .trailing)
                 .background { backgroundView }
             
@@ -143,7 +160,13 @@ public struct SwipeToActionModifier<Hint: View, Background: View>: ViewModifier 
                 }
             }
         )
-        .sensoryFeedback(hapticEffect, trigger: didTrigger)
+        .onChange(of: progress, { oldValue, newValue in
+            if (oldValue == 1 && newValue != 1) || (newValue == 1 && oldValue != 1) {
+                hapticTrigger.toggle()
+                if newValue == 1 { scalePopAnimationTrigger.toggle() }
+            }
+        })
+        .sensoryFeedback(hapticEffect, trigger: hapticTrigger)
     }
 }
 
