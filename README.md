@@ -20,6 +20,9 @@ like iMessage and is **NOT** an alternative for
 https://github.com/jonathanjr3/SlideActions
 ```
 
+## Demo
+![Slide Action](Media/SlideActions.gif)
+
 ## API
 
 ### `View.swipeToAction(...)`
