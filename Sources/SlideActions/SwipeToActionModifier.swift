@@ -7,20 +7,16 @@
 
 import SwiftUI
 
-public struct SwipeToActionModifier<Hint: View, Background: View>: ViewModifier {
-    // Config
-    private let edge: HorizontalEdge
-    private let trigger: CGFloat
-    private let maxReveal: CGFloat
-    private let enabled: Bool
-    private let hint: () -> Hint
-    private let onTrigger: () -> Void
-    private let hapticEffect: SensoryFeedback
-    private let shouldBlurHint: Bool
-    private let backgroundView: Background
+struct SwipeToActionModifier<Hint: View, Background: View>: ViewModifier {
+    let configuration: SwipeActionConfiguration
+    /// Where to report how far the swipe has got, from 0 to 1.
+    let progressBinding: Binding<CGFloat>?
+    let accessibilityName: Text?
+    let hint: Hint
+    let background: Background
+    let onTrigger: () -> Void
 
-    private let accessibilityActionName: Text?
-
+    @Environment(\.isEnabled) private var isEnabled
     @Environment(\.layoutDirection) private var layoutDirection
 
     // State
@@ -28,6 +24,10 @@ public struct SwipeToActionModifier<Hint: View, Background: View>: ViewModifier 
     @State private var heldPulled: CGFloat = 0 // persist peak while finger rests
     @State private var hapticTrigger: Bool = false
     @State private var scalePopAnimationTrigger: Bool = false
+
+    private var edge: HorizontalEdge { configuration.edge }
+    private var trigger: CGFloat { configuration.triggerDistance }
+    private var maxReveal: CGFloat { configuration.maxReveal }
 
     // Hard ceiling for elastic tail beyond maxReveal
     private let elasticCap: CGFloat = 36
@@ -55,52 +55,22 @@ public struct SwipeToActionModifier<Hint: View, Background: View>: ViewModifier 
     private var hintOpacity: CGFloat { 0.2 + 0.8 * eased }
     private var hintScale: CGFloat { 0.2 + 0.8 * eased }
     private var blurRadius: CGFloat {
-        guard shouldBlurHint else { return 0 }
+        guard configuration.blursHint else { return 0 }
         return progress == 1 ? 0 : progress
     }
-    private let isSwiping: Binding<Bool>
-    private let swipeProgress: Binding<CGFloat> // 0...1
 
-    public init(
-        edge: HorizontalEdge = .leading,
-        trigger: CGFloat = 50,
-        maxReveal: CGFloat = 60,
-        enabled: Bool = true,
-        shouldBlurHint: Bool = true,
-        isSwiping: Binding<Bool> = .constant(false),
-        swipeProgress: Binding<CGFloat> = .constant(0),
-        backgroundView: Background = Color.clear,
-        accessibilityActionName: Text? = nil,
-        hapticEffect: SensoryFeedback,
-        @ViewBuilder hint: @escaping () -> Hint,
-        onTrigger: @escaping () -> Void
-    ) {
-        self.edge = edge
-        self.trigger = trigger
-        self.maxReveal = maxReveal
-        self.enabled = enabled
-        self.shouldBlurHint = shouldBlurHint
-        self.isSwiping = isSwiping
-        self.swipeProgress = swipeProgress
-        self.backgroundView = backgroundView
-        self.accessibilityActionName = accessibilityActionName
-        self.hapticEffect = hapticEffect
-        self.hint = hint
-        self.onTrigger = onTrigger
-    }
-
-    public func body(content: Content) -> some View {
+    func body(content: Content) -> some View {
         // Touches are measured from the left whatever the layout direction, but `offset(x:)` follows it.
         let sign: CGFloat = (edge == .leading) == (layoutDirection == .leftToRight) ? 1 : -1
 
         ZStack(alignment: edge == .leading ? .leading : .trailing) {
-            hint()
+            hint
                 .opacity(progress == 0 ? 0 : hintOpacity)
                 .scaleEffect(hintScale)
                 .blur(radius: blurRadius)
                 .modifier(PopEffect(trigger: scalePopAnimationTrigger))
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: edge == .leading ? .leading : .trailing)
-                .background { backgroundView }
+                .background { background }
 
             content
                 .offset(x: offset)
@@ -108,12 +78,11 @@ public struct SwipeToActionModifier<Hint: View, Background: View>: ViewModifier 
         }
         .contentShape(Rectangle())
         .gesture(
-            PanGesture(isEnabled: enabled, direction: sign) { pan in
+            PanGesture(isEnabled: isEnabled, direction: sign) { pan in
                 guard let view = pan.view else { return }
 
                 switch pan.state {
                 case .changed:
-                    if !isSwiping.wrappedValue { isSwiping.wrappedValue = true }
                     let vx = sign * pan.velocity(in: view).x
                     let resting = abs(vx) < 5 // finger down, nearly idle
 
@@ -136,15 +105,14 @@ public struct SwipeToActionModifier<Hint: View, Background: View>: ViewModifier 
 
                     offset = (edge == .leading) ?  pulled : -pulled
                     let p = min(max(abs(offset) / trigger, 0), 1)
-                    if swipeProgress.wrappedValue != p { swipeProgress.wrappedValue = p }
+                    if let progressBinding, progressBinding.wrappedValue != p { progressBinding.wrappedValue = p }
 
                 case .ended, .cancelled, .failed:
                     // The system cancels a swipe for its own reasons, such as an incoming call.
                     if pan.state == .ended, abs(offset) >= trigger { onTrigger() }
                     offset = 0
                     heldPulled = 0
-                    isSwiping.wrappedValue = false
-                    swipeProgress.wrappedValue = 0
+                    progressBinding?.wrappedValue = 0
 
                 default:
                     break
@@ -157,10 +125,10 @@ public struct SwipeToActionModifier<Hint: View, Background: View>: ViewModifier 
                 if newValue == 1 { scalePopAnimationTrigger.toggle() }
             }
         })
-        .sensoryFeedback(hapticEffect, trigger: hapticTrigger)
+        .sensoryFeedback(trigger: hapticTrigger) { _, _ in configuration.haptic }
         .accessibilityActions {
-            if enabled, let accessibilityActionName {
-                Button(action: onTrigger) { accessibilityActionName }
+            if isEnabled, let accessibilityName {
+                Button(action: onTrigger) { accessibilityName }
             }
         }
     }
@@ -182,31 +150,59 @@ private struct PopEffect: ViewModifier {
 }
 
 public extension View {
+    /// Slides the view when it's swiped from `configuration.edge`, revealing `hint`, and calls `onTrigger` if it's
+    /// released past `configuration.triggerDistance`. Turn it off with `.disabled(_:)`.
+    ///
+    /// - Parameters:
+    ///   - configuration: How the swipe behaves and looks.
+    ///   - progress: Receives how far the swipe has got, from 0 to 1. It's 0 when the view isn't being swiped.
+    ///   - accessibilityName: The name of an action that lets VoiceOver users trigger it without swiping,
+    ///     or `nil` for none.
+    ///   - hint: Shown in the space the view slides out of. It fades and grows in as the swipe nears the trigger.
+    ///   - background: Shown behind the hint.
+    ///   - onTrigger: Called when the view is released past the trigger.
     func swipeToAction<Hint: View, Background: View>(
-        edge: HorizontalEdge = .leading,
-        trigger: CGFloat = 50,
-        maxReveal: CGFloat = 60,
-        enabled: Bool = true,
-        shouldBlurHint: Bool = true,
-        isSwiping: Binding<Bool> = .constant(false),
-        swipeProgress: Binding<CGFloat> = .constant(0),
-        backgroundView: Background = Color.clear,
-        accessibilityActionName: Text? = nil,
-        hapticEffect: SensoryFeedback = .impact,
-        @ViewBuilder hint: @escaping () -> Hint,
+        _ configuration: SwipeActionConfiguration = .default,
+        progress: Binding<CGFloat>? = nil,
+        accessibilityName: Text? = nil,
+        @ViewBuilder hint: () -> Hint,
+        @ViewBuilder background: () -> Background,
         onTrigger: @escaping () -> Void
     ) -> some View {
-        modifier(SwipeToActionModifier(edge: edge,
-                                       trigger: trigger,
-                                       maxReveal: maxReveal,
-                                       enabled: enabled,
-                                       shouldBlurHint: shouldBlurHint,
-                                       isSwiping: isSwiping,
-                                       swipeProgress: swipeProgress,
-                                       backgroundView: backgroundView,
-                                       accessibilityActionName: accessibilityActionName,
-                                       hapticEffect: hapticEffect,
-                                       hint: hint,
-                                       onTrigger: onTrigger))
+        modifier(SwipeToActionModifier(
+            configuration: configuration,
+            progressBinding: progress,
+            accessibilityName: accessibilityName,
+            hint: hint(),
+            background: background(),
+            onTrigger: onTrigger
+        ))
+    }
+
+    /// Slides the view when it's swiped from `configuration.edge`, revealing `hint`, and calls `onTrigger` if it's
+    /// released past `configuration.triggerDistance`. Turn it off with `.disabled(_:)`.
+    ///
+    /// - Parameters:
+    ///   - configuration: How the swipe behaves and looks.
+    ///   - progress: Receives how far the swipe has got, from 0 to 1. It's 0 when the view isn't being swiped.
+    ///   - accessibilityName: The name of an action that lets VoiceOver users trigger it without swiping,
+    ///     or `nil` for none.
+    ///   - hint: Shown in the space the view slides out of. It fades and grows in as the swipe nears the trigger.
+    ///   - onTrigger: Called when the view is released past the trigger.
+    func swipeToAction<Hint: View>(
+        _ configuration: SwipeActionConfiguration = .default,
+        progress: Binding<CGFloat>? = nil,
+        accessibilityName: Text? = nil,
+        @ViewBuilder hint: () -> Hint,
+        onTrigger: @escaping () -> Void
+    ) -> some View {
+        swipeToAction(
+            configuration,
+            progress: progress,
+            accessibilityName: accessibilityName,
+            hint: hint,
+            background: { EmptyView() },
+            onTrigger: onTrigger
+        )
     }
 }
