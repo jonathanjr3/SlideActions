@@ -8,26 +8,39 @@
 import SwiftUI
 
 struct PanGesture: UIGestureRecognizerRepresentable {
+    var isEnabled: Bool
+    /// 1 to recognize swipes to the right, -1 to the left.
+    var direction: CGFloat
     var handle: (UIPanGestureRecognizer) -> Void
 
-    init(handle: @escaping (UIPanGestureRecognizer) -> Void) {
-        self.handle = handle
-    }
-
-    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { .init() }
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { .init(direction: direction) }
 
     func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
         let gesture = UIPanGestureRecognizer()
         gesture.delegate = context.coordinator
-        gesture.isEnabled = true
+        gesture.isEnabled = isEnabled
         return gesture
+    }
+
+    func updateUIGestureRecognizer(_ recognizer: UIPanGestureRecognizer, context: Context) {
+        context.coordinator.direction = direction
+        // Disabling a recognizer cancels a swipe in progress.
+        if recognizer.isEnabled != isEnabled {
+            recognizer.isEnabled = isEnabled
+        }
     }
 
     func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
         handle(recognizer)
     }
 
-    class Coordinator: NSObject, UIGestureRecognizerDelegate {
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var direction: CGFloat
+
+        init(direction: CGFloat) {
+            self.direction = direction
+        }
+
         func gestureRecognizer(
             _ gestureRecognizer: UIGestureRecognizer,
             shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
@@ -39,24 +52,7 @@ struct PanGesture: UIGestureRecognizerRepresentable {
             guard let panRecognizer = gestureRecognizer as? UIPanGestureRecognizer else { return false }
 
             let velocity = panRecognizer.velocity(in: gestureRecognizer.view)
-            return abs(velocity.y) < abs(velocity.x)
+            return abs(velocity.y) < direction * velocity.x
         }
-    }
-}
-
-extension UIPanGestureRecognizer {
-    func predictedEndTranslation(in view: UIView?) -> CGSize {
-        let translation = self.translation(in: view)
-        let velocity = self.velocity(in: view)
-        let decelerationRate = UIScrollView.DecelerationRate.normal.rawValue
-
-        func projectedOffset(for velocity: CGFloat) -> CGFloat {
-            velocity * decelerationRate / (1 - decelerationRate)
-        }
-
-        let projectedX = translation.x + projectedOffset(for: velocity.x)
-        let projectedY = translation.y + projectedOffset(for: velocity.y)
-
-        return CGSize(width: projectedX, height: projectedY)
     }
 }
