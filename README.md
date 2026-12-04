@@ -40,6 +40,7 @@ func swipeToAction<Hint: View, Background: View>(
         isSwiping: Binding<Bool> = .constant(false),
         swipeProgress: Binding<CGFloat> = .constant(0),
         backgroundView: Background = Color.clear,
+        accessibilityActionName: Text? = nil,
         hapticEffect: SensoryFeedback = .impact,
         @ViewBuilder hint: @escaping () -> Hint,
         onTrigger: @escaping () -> Void
@@ -54,6 +55,7 @@ func swipeToAction<Hint: View, Background: View>(
 - `isSwiping`: A `Binding<Bool>` that indicates whether the view is currently being swiped.
 - `swipeProgress`: A `Binding<CGFloat>` representing the current swipe progress (0...1).
 - `backgroundView`: An optional background view shown behind the content during the swipe. Default is `Color.clear`.
+- `accessibilityActionName`: The name of an action that lets VoiceOver users trigger this without swiping. Default is `nil`, which adds no action.
 - `hapticEffect`: Specifies the `SensoryFeedback` to play when fully swiped. Default is `.impact`.
 - `hint`: A closure returning a custom view that appears beneath the content during the swipe. Its opacity and scale animate with the swipe progress.
 - `onTrigger`: Closure called when the user drags past the trigger threshold and releases.

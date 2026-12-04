@@ -19,6 +19,10 @@ public struct SwipeToActionModifier<Hint: View, Background: View>: ViewModifier 
     private let shouldBlurHint: Bool
     private let backgroundView: Background
 
+    private let accessibilityActionName: Text?
+
+    @Environment(\.layoutDirection) private var layoutDirection
+
     // State
     @State private var offset: CGFloat = 0
     @State private var heldPulled: CGFloat = 0 // persist peak while finger rests
@@ -66,6 +70,7 @@ public struct SwipeToActionModifier<Hint: View, Background: View>: ViewModifier 
         isSwiping: Binding<Bool> = .constant(false),
         swipeProgress: Binding<CGFloat> = .constant(0),
         backgroundView: Background = Color.clear,
+        accessibilityActionName: Text? = nil,
         hapticEffect: SensoryFeedback,
         @ViewBuilder hint: @escaping () -> Hint,
         onTrigger: @escaping () -> Void
@@ -78,34 +83,22 @@ public struct SwipeToActionModifier<Hint: View, Background: View>: ViewModifier 
         self.isSwiping = isSwiping
         self.swipeProgress = swipeProgress
         self.backgroundView = backgroundView
+        self.accessibilityActionName = accessibilityActionName
         self.hapticEffect = hapticEffect
         self.hint = hint
         self.onTrigger = onTrigger
     }
 
     public func body(content: Content) -> some View {
-        let sign: CGFloat = edge == .leading ? 1 : -1
+        // Touches are measured from the left whatever the layout direction, but `offset(x:)` follows it.
+        let sign: CGFloat = (edge == .leading) == (layoutDirection == .leftToRight) ? 1 : -1
 
         ZStack(alignment: edge == .leading ? .leading : .trailing) {
             hint()
                 .opacity(progress == 0 ? 0 : hintOpacity)
                 .scaleEffect(hintScale)
                 .blur(radius: blurRadius)
-                .keyframeAnimator(
-                    initialValue: 1.0,
-                    trigger: scalePopAnimationTrigger,
-                    content: { content, value in
-                        content
-                            .scaleEffect(value)
-                    },
-                    keyframes: { _ in
-                        KeyframeTrack(\.self) {
-                            SpringKeyframe(1.3, duration: 0.18) // up
-                            SpringKeyframe(0.98, duration: 0.12) // slight undershoot
-                            SpringKeyframe(1.00, duration: 0.10) // settle
-                        }
-                    }
-                )
+                .modifier(PopEffect(trigger: scalePopAnimationTrigger))
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: edge == .leading ? .leading : .trailing)
                 .background { backgroundView }
 
@@ -115,12 +108,12 @@ public struct SwipeToActionModifier<Hint: View, Background: View>: ViewModifier 
         }
         .contentShape(Rectangle())
         .gesture(
-            PanGesture { pan in
-                guard enabled, let view = pan.view else { return }
+            PanGesture(isEnabled: enabled, direction: sign) { pan in
+                guard let view = pan.view else { return }
 
                 switch pan.state {
                 case .changed:
-                    isSwiping.wrappedValue = true
+                    if !isSwiping.wrappedValue { isSwiping.wrappedValue = true }
                     let vx = sign * pan.velocity(in: view).x
                     let resting = abs(vx) < 5 // finger down, nearly idle
 
@@ -143,12 +136,11 @@ public struct SwipeToActionModifier<Hint: View, Background: View>: ViewModifier 
 
                     offset = (edge == .leading) ?  pulled : -pulled
                     let p = min(max(abs(offset) / trigger, 0), 1)
-                    swipeProgress.wrappedValue = p
+                    if swipeProgress.wrappedValue != p { swipeProgress.wrappedValue = p }
 
                 case .ended, .cancelled, .failed:
-                    let finalOffset = abs(offset)
-                    let finalProgress = min(max(finalOffset / trigger, 0), 1)
-                    if finalProgress >= 1 { onTrigger() }
+                    // The system cancels a swipe for its own reasons, such as an incoming call.
+                    if pan.state == .ended, abs(offset) >= trigger { onTrigger() }
                     offset = 0
                     heldPulled = 0
                     isSwiping.wrappedValue = false
@@ -166,6 +158,26 @@ public struct SwipeToActionModifier<Hint: View, Background: View>: ViewModifier 
             }
         })
         .sensoryFeedback(hapticEffect, trigger: hapticTrigger)
+        .accessibilityActions {
+            if enabled, let accessibilityActionName {
+                Button(action: onTrigger) { accessibilityActionName }
+            }
+        }
+    }
+}
+
+/// Briefly scales the content up each time `trigger` changes.
+private struct PopEffect: ViewModifier {
+    let trigger: Bool
+
+    func body(content: Content) -> some View {
+        content.keyframeAnimator(initialValue: 1.0, trigger: trigger) { content, scale in
+            content.scaleEffect(scale)
+        } keyframes: { _ in
+            SpringKeyframe(1.3, duration: 0.18) // up
+            SpringKeyframe(0.98, duration: 0.12) // slight undershoot
+            SpringKeyframe(1.00, duration: 0.10) // settle
+        }
     }
 }
 
@@ -179,6 +191,7 @@ public extension View {
         isSwiping: Binding<Bool> = .constant(false),
         swipeProgress: Binding<CGFloat> = .constant(0),
         backgroundView: Background = Color.clear,
+        accessibilityActionName: Text? = nil,
         hapticEffect: SensoryFeedback = .impact,
         @ViewBuilder hint: @escaping () -> Hint,
         onTrigger: @escaping () -> Void
@@ -191,6 +204,7 @@ public extension View {
                                        isSwiping: isSwiping,
                                        swipeProgress: swipeProgress,
                                        backgroundView: backgroundView,
+                                       accessibilityActionName: accessibilityActionName,
                                        hapticEffect: hapticEffect,
                                        hint: hint,
                                        onTrigger: onTrigger))
